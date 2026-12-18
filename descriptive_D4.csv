@@ -1,0 +1,8 @@
+D4,Observations,Telework_Rate,Predictor
+"Associate's degree (for example AA, AS)",239,0.7866108786610879,D4
+"Bachelor's degree (for example BA, BS, AB)",1141,0.8606485539000877,D4
+"Graduate degree (for example master's, professional, doctorate)",1085,0.8838709677419355,D4
+High school graduate or equivalent (for example GED),145,0.7103448275862069,D4
+Less than high school,3,0.6666666666666666,D4
+"Some college, but degree not received or is in progress",489,0.7914110429447853,D4
+Some high school,10,0.8,D4

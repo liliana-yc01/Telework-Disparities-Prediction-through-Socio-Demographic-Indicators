@@ -1,0 +1,22 @@
+Metric,Value
+LR nested-CV AUC mean,0.678293862944355
+LR nested-CV AUC std,0.020983638714730385
+HGB nested-CV AUC mean,0.7055723807165951
+HGB nested-CV AUC std,0.014111298256827375
+RF nested-CV AUC (uncal) mean,0.694199167344739
+RF nested-CV AUC (uncal) std,0.012960860062112323
+RF nested-CV AUC (calibrated) mean,0.6988156570647239
+RF nested-CV AUC (calibrated) std,0.011024235068148607
+"LR test AUC (tuned, informational)",0.6050331229665635
+"HGB test AUC (tuned, informational)",0.6425855513307985
+RF test AUC (uncalibrated),0.6667515973501627
+RF test AUC (calibrated),0.6681431539335974
+RF test balanced accuracy,0.6208792285680687
+RF test F1,0.6698679471788715
+RF test precision,0.9087947882736156
+RF test recall,0.5304182509505704
+RF test average precision,0.9210200633918025
+RF test Brier,0.1262327937876552
+Dummy Brier,0.13145667346850265
+Dummy AUC,0.5
+Test-set positive prevalence,0.8443017656500803

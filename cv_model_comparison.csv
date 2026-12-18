@@ -1,0 +1,4 @@
+Model,Nested_CV_AUC_mean,Nested_CV_AUC_std
+"HistGradientBoosting (tuned, nested CV)",0.7055723807165951,0.014111298256827375
+"Random Forest (tuned, nested CV, uncalibrated)",0.694199167344739,0.012960860062112323
+"Logistic regression (tuned, nested CV)",0.678293862944355,0.020983638714730385
