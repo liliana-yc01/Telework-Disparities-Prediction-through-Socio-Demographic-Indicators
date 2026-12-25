@@ -73,9 +73,8 @@ RAW_RF_PREDICTORS = [
 TARGET = "SPN5_DAYSTW2"
 EMPLOYMENT = "EMP2"
 
-# Search budgets 
-N_ITER_SEARCH = 15        # hyperparameter draws per tuning run
-N_ITER_CALIBRATED = 10    # draws per calibration-fold tuning
+N_ITER_SEARCH = 15    
+N_ITER_CALIBRATED = 10
 OUTER_SPLITS = 5
 INNER_SPLITS = 3
 
@@ -162,7 +161,6 @@ df_clean["Telework_Target"] = df_clean["Telework_Target"].astype(int)
 if df_clean["Telework_Target"].nunique() != 2:
     raise ValueError("Both telework outcome categories must be present.")
 
-# ---- EMP2 validation crosstab ----
 print("\n=== EMPLOYMENT VALIDATION (crosstab) ===")
 employment_check = pd.crosstab(
     df_clean[EMPLOYMENT], df_clean["Telework_Target"], margins=True
@@ -172,10 +170,6 @@ print(employment_check)
 # ============================================================
 # 3B. RESTRICT TO EMPLOYED RESPONDENTS
 # ============================================================
-# Rationale: telework participation is meaningful only for the employed
-# population. Non-employed respondents are skipped to "No" in the survey
-# logic, so including them would conflate employment status with
-# telework participation.
 EMPLOYED_CODE = "1"
 df_clean[EMPLOYMENT] = df_clean[EMPLOYMENT].astype("string").str.strip()
 df_clean = df_clean[df_clean[EMPLOYMENT] == EMPLOYED_CODE].copy()
@@ -289,7 +283,7 @@ plt.savefig(
 plt.show()
 
 # ============================================================
-# 7. FREQUENT TELEWORK SENSITIVITY ANALYSIS
+# 6. FREQUENT TELEWORK SENSITIVITY ANALYSIS
 # ============================================================
 target_lower = df_clean[TARGET].astype("string").str.strip().str.lower()
 frequent_mask = target_lower.str.contains(r"5\s*(?:or more|\+)",
@@ -355,10 +349,8 @@ if len(frequent_df) and frequent_df["Frequent_Telework"].nunique() == 2:
     )
 
 # ============================================================
-# 8. MACHINE LEARNING: FAIR TUNED COMPARISON + PROPERLY NESTED RF
+# 7. MACHINE LEARNING: FAIR TUNED COMPARISON + PROPERLY NESTED RF
 # ============================================================
-
-# ---- 8A. Derived features ----
 df_clean["Approx_Age"] = SURVEY_YEAR - pd.to_numeric(df_clean["D1"], errors="coerce")
 df_clean["D4_Ord"] = df_clean["D4"].map(EDU_ORDER)
 df_clean["INC1_Ord"] = df_clean["INC1"].map(INC_ORDER)
@@ -384,7 +376,6 @@ X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=0.20, random_state=42, stratify=y
 )
 
-# ---- 8B. Preprocessing ----
 categorical_pipeline = Pipeline([
     ("imputer", SimpleImputer(strategy="most_frequent")),
     ("onehot", OneHotEncoder(handle_unknown="ignore")),
@@ -397,7 +388,6 @@ preprocessor = ColumnTransformer([
     ("numeric", numeric_pipeline, RF_NUMERIC),
 ])
 
-# ---- 8C. Shared CV folds + search grids ----
 outer_cv = StratifiedKFold(n_splits=OUTER_SPLITS, shuffle=True, random_state=42)
 search_cv = StratifiedKFold(n_splits=INNER_SPLITS, shuffle=True, random_state=42)
 calib_cv = StratifiedKFold(n_splits=INNER_SPLITS, shuffle=True, random_state=42)
@@ -435,7 +425,6 @@ rf_param_dist = {
     "classifier__class_weight": [None, "balanced_subsample"],
 }
 
-# ---- 8D. Fair nested CV helper (tuning inside outer folds) ----
 def nested_cv_tuned_auc(pipeline_template, param_dist, X, y,
                         outer_cv, search_cv, n_iter, seed=42):
     aucs = []
@@ -456,7 +445,6 @@ def nested_cv_tuned_auc(pipeline_template, param_dist, X, y,
         oof[va_idx] = va_probs
     return np.array(aucs), oof
 
-# ---- 8E. LR nested CV ----
 lr_nested_aucs, _ = nested_cv_tuned_auc(
     lr_base, lr_param_dist, X_train, y_train,
     outer_cv, search_cv, n_iter=len(lr_param_dist["classifier__C"]),
@@ -464,7 +452,6 @@ lr_nested_aucs, _ = nested_cv_tuned_auc(
 print("\n=== LR NESTED CV (tuned) ===")
 print(f"Mean nested ROC-AUC: {lr_nested_aucs.mean():.4f} ± {lr_nested_aucs.std():.4f}")
 
-# ---- 8F. HGB nested CV ----
 hgb_nested_aucs, _ = nested_cv_tuned_auc(
     hgb_base, hgb_param_dist, X_train, y_train,
     outer_cv, search_cv, n_iter=N_ITER_SEARCH,
@@ -472,7 +459,6 @@ hgb_nested_aucs, _ = nested_cv_tuned_auc(
 print("\n=== HGB NESTED CV (tuned) ===")
 print(f"Mean nested ROC-AUC: {hgb_nested_aucs.mean():.4f} ± {hgb_nested_aucs.std():.4f}")
 
-# ---- 8G. RF nested CV (uncalibrated, for AUC comparison) ----
 rf_nested_aucs, _ = nested_cv_tuned_auc(
     rf_base, rf_param_dist, X_train, y_train,
     outer_cv, search_cv, n_iter=N_ITER_SEARCH,
@@ -480,14 +466,6 @@ rf_nested_aucs, _ = nested_cv_tuned_auc(
 print("\n=== RF NESTED CV (uncalibrated, tuned) ===")
 print(f"Mean nested ROC-AUC: {rf_nested_aucs.mean():.4f} ± {rf_nested_aucs.std():.4f}")
 
-# ---- 8H. RF FULLY NESTED calibration + tuning for threshold selection ----
-# For each outer fold:
-#   - CalibratedClassifierCV(cv=calib_cv) splits outer-train into
-#     calibration folds. On each calibration-train subset it clones
-#     RandomizedSearchCV, which tunes INSIDE the calibration fold.
-#   - Calibrator is fit on the OOF calibration predictions.
-#   - Predictions for the outer-validation fold are OOF w.r.t. outer
-#     validation AND w.r.t. tuning (no leakage).
 print("\n=== RF FULLY NESTED CALIBRATED CV (for threshold selection) ===")
 calibrated_aucs = []
 oof_calibrated_probs = np.empty(len(X_train), dtype=float)
@@ -523,13 +501,6 @@ assert oof_predicted.all(), "Some training rows never received OOF predictions."
 print(f"Mean calibrated nested ROC-AUC: "
       f"{calibrated_aucs.mean():.4f} ± {calibrated_aucs.std():.4f}")
 
-# Note: sigmoid calibration is a monotonic transform of raw scores, so
-# calibrated and uncalibrated AUCs should be very close on the same
-# fold-model predictions. Small differences reflect that each
-# calibrated model is trained slightly differently (calibration folds
-# have their own tuning). Both estimates are reported separately.
-
-# ---- 8I. Threshold selection from genuinely OOF calibrated predictions ----
 thresholds = np.arange(0.10, 0.91, 0.01)
 threshold_results = []
 for threshold in thresholds:
@@ -552,7 +523,6 @@ print("OOF precision:", best_result["precision"])
 print("OOF recall:", best_result["recall"])
 print("OOF F1:", best_result["f1"])
 
-# ---- 8J. CV-based model comparison (RF retained as primary for interpretability) ----
 cv_summary = pd.DataFrame([
     {"Model": "Logistic regression (tuned, nested CV)",
      "Nested_CV_AUC_mean": lr_nested_aucs.mean(),
@@ -569,16 +539,7 @@ cv_summary.to_csv(os.path.join(OUTPUT_DIR, "cv_model_comparison.csv"), index=Fal
 
 print("\n=== CV-BASED MODEL COMPARISON (RF primary by interpretability rationale) ===")
 print(cv_summary)
-print("HGB achieved the highest nested-CV ROC-AUC. RF is retained as the primary")
-print("interpretable model because the research objective prioritizes tree-based")
-print("permutation importance and SHAP interpretation. This is a stated deviation")
-print("from pure AUC maximization; HGB's higher nested-CV AUC is reported as a limitation.")
 
-# ---- 8K. Final RF fit on full training set (tune once, then calibrate) ----
-# RF is the primary interpretable model by the stated rationale above.
-# Test set is used ONCE for final metrics. This is separate from
-# the threshold-selection procedure above, which used nested OOF
-# predictions on the training set only.
 rf_final_search = RandomizedSearchCV(
     rf_base, rf_param_dist, n_iter=N_ITER_SEARCH,
     cv=search_cv, scoring="roc_auc", n_jobs=-1,
@@ -650,7 +611,7 @@ plt.plot(prob_pred, prob_true, marker="o", label="Calibrated RF")
 plt.plot([0, 1], [0, 1], linestyle="--", label="Perfect calibration")
 plt.xlabel("Predicted probability")
 plt.ylabel("Observed proportion")
-plt.title("Random Forest Probability Calibration (test set)")
+plt.title("Random Forest Probability Calibration")
 plt.legend()
 plt.tight_layout()
 plt.savefig(os.path.join(OUTPUT_DIR, "random_forest_calibration.png"), dpi=300)
@@ -685,14 +646,7 @@ specificity = tn / (tn + fp) if (tn + fp) else 0
 sensitivity = tp / (tp + fn) if (tp + fn) else 0
 print(f"Sensitivity: {sensitivity:.4f}")
 print(f"Specificity: {specificity:.4f}")
-print("\nInterpretation note:")
-print("  At threshold 0.50 the model labels almost everyone a teleworker")
-print("  (high accuracy but near-zero specificity). The OOF-selected")
-print("  threshold trades accuracy for balanced accuracy and is only")
-print("  appropriate if identifying non-teleworkers matters for the")
-print("  research question.")
 
-# ---- 8L. Dummy baseline + informational test AUCs for LR/HGB ----
 dummy_model = DummyClassifier(strategy="prior")
 dummy_model.fit(X_train, y_train)
 dummy_probs = dummy_model.predict_proba(X_test)[:, 1]
@@ -721,7 +675,6 @@ print(f"LR test AUC (tuned, informational): {lr_test_auc:.4f}")
 print(f"HGB test AUC (tuned, informational): {hgb_test_auc:.4f}")
 print(f"RF test AUC (calibrated, primary): {rf_auc:.4f}")
 
-# Save the full metrics table
 rf_metrics = pd.DataFrame({
     "Metric": [
         "LR nested-CV AUC mean", "LR nested-CV AUC std",
@@ -755,7 +708,7 @@ rf_metrics.to_csv(
 )
 
 # ============================================================
-# 9. CONFUSION MATRIX AND ROC CURVE
+# 8. CONFUSION MATRIX AND ROC CURVE
 # ============================================================
 fpr, tpr, _ = roc_curve(y_test, rf_probabilities)
 
@@ -766,13 +719,13 @@ sns.heatmap(
     yticklabels=["No telework", "Any telework"],
     ax=axes[0],
 )
-axes[0].set_title("Random Forest Confusion Matrix (test, OOF threshold)")
+axes[0].set_title("Random Forest Confusion Matrix (OOF threshold)")
 axes[0].set_xlabel("Predicted")
 axes[0].set_ylabel("Actual")
 
 axes[1].plot(fpr, tpr, label=f"ROC-AUC = {rf_auc:.3f}", linewidth=2)
 axes[1].plot([0, 1], [0, 1], linestyle="--")
-axes[1].set_title("Random Forest ROC Curve (calibrated, test)")
+axes[1].set_title("Random Forest ROC Curve (Calibrated)")
 axes[1].set_xlabel("False Positive Rate")
 axes[1].set_ylabel("True Positive Rate")
 axes[1].legend()
@@ -782,7 +735,7 @@ plt.savefig(os.path.join(OUTPUT_DIR, "random_forest_evaluation.png"), dpi=300)
 plt.show()
 
 # ============================================================
-# 10. FEATURE IMPORTANCE
+# 9. FEATURE IMPORTANCE
 # ============================================================
 fitted_preprocessor = rf_tuned.named_steps["preprocessor"]
 fitted_rf = rf_tuned.named_steps["classifier"]
@@ -820,7 +773,7 @@ plt.barh(
     permutation_df["Importance_Mean"][::-1],
 )
 plt.xlabel("Decrease in test ROC-AUC")
-plt.title("Permutation Importance (calibrated RF, test set)")
+plt.title("Permutation Importance (Calibrated RF)")
 plt.tight_layout()
 plt.savefig(
     os.path.join(OUTPUT_DIR, "random_forest_permutation_importance.png"),
@@ -832,7 +785,7 @@ top_features = importance_df.head(30).sort_values("Importance")
 plt.figure(figsize=(10, 8))
 plt.barh(top_features["Feature"], top_features["Importance"])
 plt.xlabel("Impurity-based importance")
-plt.title("Feature Importance (tuned, uncalibrated RF)")
+plt.title("Feature Importance")
 plt.tight_layout()
 plt.savefig(
     os.path.join(OUTPUT_DIR, "random_forest_feature_importance.png"),
@@ -841,7 +794,7 @@ plt.savefig(
 plt.show()
 
 # ============================================================
-# 11. SHAP (on the tuned, UNCALIBRATED RF - TreeExplainer)
+# 10. SHAP (on the tuned, UNCALIBRATED RF)
 # ============================================================
 try:
     import shap
@@ -877,7 +830,7 @@ try:
     shap.summary_plot(
         shap_remote, X_shap, feature_names=feature_names, show=False
     )
-    plt.title("SHAP Explanation of the Tuned Random Forest (uncalibrated)")
+    plt.title("SHAP Explanation of the Tuned Random Forest")
     plt.tight_layout()
     plt.savefig(os.path.join(OUTPUT_DIR, "shap_beeswarm.png"), dpi=300)
     plt.show()
@@ -888,7 +841,7 @@ except Exception as e:
     print("SHAP could not be generated:", e)
 
 # ============================================================
-# 12. APPROXIMATE MIDPOINT-BASED GINI (UNWEIGHTED, SAMPLE)
+# 11. APPROXIMATE MIDPOINT-BASED GINI (UNWEIGHTED, SAMPLE)
 # ============================================================
 df_clean["Income_Mid"] = df_clean["INC1"].map(INCOME_MIDPOINT)
 scenario_df = df_clean.dropna(
@@ -913,7 +866,7 @@ print("NOTE: Not an exact population income-inequality measure. "
       "is open-ended; unweighted; no household-size adjustment.")
 
 # ============================================================
-# 13. TWO-SIDED GINI SENSITIVITY ANALYSIS
+# 12. TWO-SIDED GINI SENSITIVITY ANALYSIS
 # ============================================================
 lower_bracket_values = [5000, 12500, 20000]
 upper_bracket_values = [200000, 225000, 250000, 300000, 400000]
@@ -937,7 +890,7 @@ gini_sensitivity_df.to_csv(
 )
 
 # ============================================================
-# 14. FINAL EXPORT
+# FINAL EXPORT
 # ============================================================
 df_clean.to_csv(
     os.path.join(OUTPUT_DIR, "cleaned_analysis_dataset.csv"), index=False
